@@ -342,12 +342,34 @@ export const createStore = async (req, res, next) => {
 
 // @desc    Update store details
 // @route   PUT /api/stores/:id
-// @access  Private (SuperAdmin/Admin)
+// @access  Private (SuperAdmin/Admin, or Client owning the store)
 export const updateStore = async (req, res, next) => {
   try {
     const store = await Store.findById(req.params.id);
     if (!store) {
       return res.status(404).json({ success: false, message: 'Store not found' });
+    }
+
+    const isClient = req.user?.role === 'client';
+    if (isClient) {
+      const userEmail = (req.user.email || '').toLowerCase().trim();
+      const storeEmail = (store.ownerEmail || '').toLowerCase().trim();
+      const userStoreSlug = (req.user.storeName || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '-')
+        .replace(/-+/g, '-');
+      const ownsStore =
+        (store.user && String(store.user) === String(req.user._id)) ||
+        (storeEmail && userEmail && storeEmail === userEmail) ||
+        (userStoreSlug && store.slug === userStoreSlug) ||
+        (store.isDefault && userStoreSlug.includes('subh-lagan'));
+
+      if (!ownsStore) {
+        return res.status(403).json({
+          success: false,
+          message: 'Access denied: You can only update your own store banners and settings',
+        });
+      }
     }
 
     const {
@@ -381,14 +403,27 @@ export const updateStore = async (req, res, next) => {
       homeBanners,
     } = req.body;
 
-    if (name) store.name = name.trim();
-    if (slug) {
-      const finalSlug = slug.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-');
-      const conflict = await Store.findOne({ slug: finalSlug, _id: { $ne: store._id } });
-      if (conflict) {
-        return res.status(400).json({ success: false, message: `Store slug "${finalSlug}" is already in use` });
+    if (!isClient) {
+      if (name) store.name = name.trim();
+      if (slug) {
+        const finalSlug = slug.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-');
+        const conflict = await Store.findOne({ slug: finalSlug, _id: { $ne: store._id } });
+        if (conflict) {
+          return res.status(400).json({ success: false, message: `Store slug "${finalSlug}" is already in use` });
+        }
+        store.slug = finalSlug;
       }
-      store.slug = finalSlug;
+      if (badge !== undefined) store.badge = badge;
+      if (status !== undefined) store.status = status;
+      if (notes !== undefined) store.notes = notes;
+      if (storeType !== undefined) store.storeType = storeType;
+      if (customDomain !== undefined) {
+        store.customDomain = customDomain.toLowerCase().trim().replace(/^https?:\/\//, '').replace(/^www\./, '');
+      }
+      if (isDefault) {
+        await Store.updateMany({ _id: { $ne: store._id } }, { $set: { isDefault: false } });
+        store.isDefault = true;
+      }
     }
 
     if (tagline !== undefined) store.tagline = tagline;
@@ -398,14 +433,6 @@ export const updateStore = async (req, res, next) => {
     if (whatsapp !== undefined) store.whatsapp = whatsapp;
     if (address !== undefined) store.address = address;
     if (logo !== undefined) store.logo = logo;
-    if (badge !== undefined) store.badge = badge;
-    if (status !== undefined) store.status = status;
-    if (notes !== undefined) store.notes = notes;
-
-    if (storeType !== undefined) store.storeType = storeType;
-    if (customDomain !== undefined) {
-      store.customDomain = customDomain.toLowerCase().trim().replace(/^https?:\/\//, '').replace(/^www\./, '');
-    }
     if (primaryColor !== undefined) store.primaryColor = primaryColor;
     if (secondaryColor !== undefined) store.secondaryColor = secondaryColor;
     if (accentColor !== undefined) store.accentColor = accentColor;
@@ -418,11 +445,9 @@ export const updateStore = async (req, res, next) => {
     if (promoDiscount !== undefined) store.promoDiscount = promoDiscount;
     if (trustBadge !== undefined) store.trustBadge = trustBadge;
     if (instagramHandle !== undefined) store.instagramHandle = instagramHandle;
-    if (homeBanners !== undefined) store.homeBanners = homeBanners;
-
-    if (isDefault) {
-      await Store.updateMany({ _id: { $ne: store._id } }, { $set: { isDefault: false } });
-      store.isDefault = true;
+    if (homeBanners !== undefined) {
+      store.homeBanners = homeBanners;
+      store.markModified('homeBanners');
     }
 
     await store.save();

@@ -8,7 +8,7 @@ import {
   updateStore,
   deleteStore,
 } from '../controllers/storeController.js';
-import { protect, superAdminOnly, adminOrSuperAdminOnly } from '../middleware/authMiddleware.js';
+import { protect, superAdminOnly, adminOrSuperAdminOnly, adminOnly } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
@@ -20,7 +20,7 @@ router.get('/', getAllStores);
 
 // Protected management routes
 router.post('/', protect, adminOrSuperAdminOnly, createStore);
-router.put('/:id', protect, adminOrSuperAdminOnly, updateStore);
+router.put('/:id', protect, adminOnly, updateStore);
 router.delete('/:id', protect, superAdminOnly, deleteStore);
 
 export default router;

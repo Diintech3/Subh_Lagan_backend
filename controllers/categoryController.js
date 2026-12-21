@@ -1,15 +1,31 @@
 import Category from '../models/Category.js';
+import Product from '../models/Product.js';
 
-// @desc    Get all active categories
+// @desc    Get all categories with real product counts
 // @route   GET /api/categories
 // @access  Public
 export const getCategories = async (req, res, next) => {
   try {
-    const categories = await Category.find({ status: { $ne: 'inactive' } }).sort({ name: 1 });
+    const includeInactive = req.query.includeInactive === 'true';
+    const filter = includeInactive ? {} : { status: { $ne: 'inactive' } };
+    const categories = await Category.find(filter).sort({ name: 1 }).lean();
+
+    const products = await Product.find().select('category').lean();
+    const countMap = {};
+    for (const p of products) {
+      const id = String(p.category || '');
+      if (id) countMap[id] = (countMap[id] || 0) + 1;
+    }
+
+    const enriched = categories.map((cat) => ({
+      ...cat,
+      productCount: countMap[String(cat._id)] || 0,
+    }));
+
     res.status(200).json({
       success: true,
-      count: categories.length,
-      categories,
+      count: enriched.length,
+      categories: enriched,
     });
   } catch (error) {
     next(error);

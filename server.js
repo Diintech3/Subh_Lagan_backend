@@ -25,6 +25,7 @@ import adminRoutes from './routes/adminRoutes.js';
 import managementRoutes from './routes/managementRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
 import storeRoutes from './routes/storeRoutes.js';
+import tryOnRoutes from './routes/tryOnRoutes.js';
 import { seedDefaultStores } from './controllers/storeController.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -103,6 +104,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/management', managementRoutes);
 app.use('/api/upload', uploadRoutes);
 app.use('/api/stores', storeRoutes);
+app.use('/api/tryon', tryOnRoutes);
 
 // Error Handling Middlewares
 app.use(notFound);

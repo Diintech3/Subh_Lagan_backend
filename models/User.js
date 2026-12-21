@@ -69,6 +69,20 @@ const userSchema = new mongoose.Schema({
     type: Number,
     default: 100
   },
+  tryOnCredits: {
+    type: Number,
+    default: 5,
+    min: 0
+  },
+  tryOnUsed: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  joiningBonusClaimed: {
+    type: Boolean,
+    default: true
+  },
   notes: {
     type: String,
     default: ''

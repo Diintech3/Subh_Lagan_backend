@@ -5,6 +5,7 @@ import {
   changePassword,
   getAddresses,
   addAddress,
+  setDefaultAddress,
   deleteAddress,
 } from '../controllers/userController.js';
 import { protect } from '../middleware/authMiddleware.js';
@@ -19,6 +20,7 @@ router.put('/profile', upload.single('profileImage'), updateUserProfile);
 router.put('/change-password', changePassword);
 router.get('/addresses', getAddresses);
 router.post('/addresses', addAddress);
+router.put('/addresses/:id/default', setDefaultAddress);
 router.delete('/addresses/:id', deleteAddress);
 
 export default router;

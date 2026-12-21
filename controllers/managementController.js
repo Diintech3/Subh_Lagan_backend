@@ -553,9 +553,12 @@ export const impersonateUser = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Cannot direct login to a suspended account' });
     }
 
-    // Role safety: Admin cannot impersonate Super Admin
-    if (req.user.role === 'admin' && targetUser.role === 'superadmin') {
-      return res.status(403).json({ success: false, message: 'Access denied: Admin cannot impersonate Super Admin' });
+    // Role safety: Admin can only impersonate Client stores (never SuperAdmin or other Admins)
+    if (req.user.role === 'admin' && ['superadmin', 'admin'].includes(targetUser.role)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied: Admin can only direct login to Client stores',
+      });
     }
 
     const token = generateToken(targetUser._id);

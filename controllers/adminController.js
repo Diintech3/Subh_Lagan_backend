@@ -4,6 +4,8 @@ import User from '../models/User.js';
 import Category from '../models/Category.js';
 import Contact from '../models/Contact.js';
 import Newsletter from '../models/Newsletter.js';
+import CreditTransaction from '../models/CreditTransaction.js';
+import { ensureUserJoiningBonus } from './tryOnController.js';
 
 // @desc    Get dashboard metrics & aggregated statistics (Admin)
 // @route   GET /api/admin/stats
@@ -122,6 +124,188 @@ export const getAdminStats = async (req, res, next) => {
         recentOrders,
         lowStockAlerts,
       },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get users with their Virtual Try-On credits & recent credit transactions (Admin)
+// @route   GET /api/admin/tryon-users
+// @access  Private/Admin
+export const getTryOnUsers = async (req, res, next) => {
+  try {
+    const search = (req.query.search || '').trim();
+    const filter = {};
+    if (search) {
+      filter.$or = [
+        { name: { $regex: search, $options: 'i' } },
+        { email: { $regex: search, $options: 'i' } },
+        { phone: { $regex: search, $options: 'i' } },
+      ];
+    }
+
+    const users = await User.find(filter)
+      .select('name email phone role accountStatus tryOnCredits tryOnUsed createdAt')
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+
+    const normalizedUsers = users.map((u) => ({
+      ...u,
+      tryOnCredits: typeof u.tryOnCredits === 'number' ? u.tryOnCredits : 5,
+      tryOnUsed: typeof u.tryOnUsed === 'number' ? u.tryOnUsed : 0,
+    }));
+
+    const summary = normalizedUsers.reduce(
+      (acc, u) => {
+        acc.totalCreditsRemaining += u.tryOnCredits;
+        acc.totalTrialsUsed += u.tryOnUsed;
+        return acc;
+      },
+      { totalUsers: normalizedUsers.length, totalCreditsRemaining: 0, totalTrialsUsed: 0 }
+    );
+
+    const recentTransactions = await CreditTransaction.find()
+      .populate('user', 'name email phone')
+      .populate('addedBy', 'name email')
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .lean();
+
+    res.status(200).json({
+      success: true,
+      summary,
+      users: normalizedUsers,
+      recentTransactions,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Manually add or adjust Virtual Try-On credits for a specific user (Admin)
+// @route   POST /api/admin/tryon-users/:userId/credits
+// @access  Private/Admin
+export const adjustUserTryOnCredits = async (req, res, next) => {
+  try {
+    const { userId } = req.params;
+    const amount = Number(req.body?.amount);
+    const note = (req.body?.note || '').trim();
+
+    if (!Number.isInteger(amount) || amount === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid non-zero whole number of credits.',
+      });
+    }
+
+    const user = await ensureUserJoiningBonus(userId);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    const nextBalance = Math.max(0, (user.tryOnCredits || 0) + amount);
+    const actualDelta = nextBalance - (user.tryOnCredits || 0);
+
+    user.tryOnCredits = nextBalance;
+    await user.save({ validateBeforeSave: false });
+
+    const transaction = await CreditTransaction.create({
+      user: user._id,
+      type: actualDelta >= 0 ? 'admin_manual_add' : 'admin_manual_deduct',
+      creditsDelta: actualDelta,
+      amountInr: 0,
+      balanceAfter: nextBalance,
+      note:
+        note ||
+        (actualDelta >= 0
+          ? `Admin added +${actualDelta} credits`
+          : `Admin deducted ${actualDelta} credits`),
+      addedBy: req.user._id,
+    });
+
+    res.status(200).json({
+      success: true,
+      message:
+        actualDelta >= 0
+          ? `Added +${actualDelta} credits to ${user.name}`
+          : `Deducted ${Math.abs(actualDelta)} credits from ${user.name}`,
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        tryOnCredits: user.tryOnCredits,
+        tryOnUsed: user.tryOnUsed || 0,
+      },
+      transaction,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get real Virtual Try-On trial logs & summary from MongoDB (Admin)
+// @route   GET /api/admin/tryon-trials
+// @access  Private/Admin
+export const getTryOnTrials = async (req, res, next) => {
+  try {
+    const search = (req.query.search || '').trim().toLowerCase();
+
+    const allTrials = await CreditTransaction.find({ type: 'tryon_used' })
+      .populate('user', 'name email phone tryOnCredits tryOnUsed')
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .lean();
+
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    const uniqueUserIds = new Set();
+    let trialsToday = 0;
+
+    const normalized = allTrials.map((tx) => {
+      if (tx.user?._id) uniqueUserIds.add(String(tx.user._id));
+      if (tx.createdAt && new Date(tx.createdAt) >= startOfToday) {
+        trialsToday += 1;
+      }
+      const rawNote = tx.note || '';
+      const cleaned = rawNote.replace(/^Virtual Try-On:\s*/i, '');
+      const taskMatch = cleaned.match(/\(Task\s+([^)]+)\)/i);
+      const sareeName = cleaned.replace(/\s*\(Task\s+[^)]+\)\s*$/i, '').trim() || 'Saree Virtual Trial';
+      return {
+        _id: tx._id,
+        sareeName,
+        taskId: taskMatch ? taskMatch[1] : '',
+        customerName: tx.user?.name || 'Customer',
+        customerEmail: tx.user?.email || '',
+        customerPhone: tx.user?.phone || '',
+        creditsDeducted: Math.abs(tx.creditsDelta || 1),
+        balanceAfter: tx.balanceAfter,
+        createdAt: tx.createdAt,
+      };
+    });
+
+    const filtered = search
+      ? normalized.filter(
+          (t) =>
+            t.sareeName.toLowerCase().includes(search) ||
+            t.customerName.toLowerCase().includes(search) ||
+            t.customerEmail.toLowerCase().includes(search) ||
+            t.taskId.toLowerCase().includes(search)
+        )
+      : normalized;
+
+    res.status(200).json({
+      success: true,
+      summary: {
+        totalTrials: normalized.length,
+        uniqueUsers: uniqueUserIds.size,
+        trialsToday,
+        totalCreditsUsed: normalized.reduce((sum, t) => sum + t.creditsDeducted, 0),
+      },
+      trials: filtered,
     });
   } catch (error) {
     next(error);

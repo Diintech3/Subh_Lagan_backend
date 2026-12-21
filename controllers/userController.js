@@ -137,13 +137,43 @@ export const addAddress = async (req, res, next) => {
   }
 };
 
+// @desc    Set default address
+// @route   PUT /api/users/addresses/:id/default
+// @access  Private
+export const setDefaultAddress = async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user._id);
+    const target = user.addresses.find((addr) => addr._id.toString() === req.params.id);
+    if (!target) {
+      return res.status(404).json({ success: false, message: 'Address not found' });
+    }
+    user.addresses.forEach((addr) => {
+      addr.isDefault = addr._id.toString() === req.params.id;
+    });
+    await user.save();
+    res.status(200).json({
+      success: true,
+      message: 'Default address updated',
+      addresses: user.addresses,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // @desc    Delete address
 // @route   DELETE /api/users/addresses/:id
 // @access  Private
 export const deleteAddress = async (req, res, next) => {
   try {
     const user = await User.findById(req.user._id);
-    user.addresses = user.addresses.filter(addr => addr._id.toString() !== req.params.id);
+    const deletedWasDefault = user.addresses.some(
+      (addr) => addr._id.toString() === req.params.id && addr.isDefault
+    );
+    user.addresses = user.addresses.filter((addr) => addr._id.toString() !== req.params.id);
+    if (deletedWasDefault && user.addresses.length > 0) {
+      user.addresses[0].isDefault = true;
+    }
     await user.save();
     res.status(200).json({
       success: true,
