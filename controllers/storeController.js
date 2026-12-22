@@ -1,5 +1,6 @@
 import Store from '../models/Store.js';
 import User from '../models/User.js';
+import Template from '../models/Template.js';
 
 // Predefined seed data for immediate availability
 export const DEFAULT_STORES = [
@@ -351,25 +352,11 @@ export const updateStore = async (req, res, next) => {
     }
 
     const isClient = req.user?.role === 'client';
-    if (isClient) {
-      const userEmail = (req.user.email || '').toLowerCase().trim();
-      const storeEmail = (store.ownerEmail || '').toLowerCase().trim();
-      const userStoreSlug = (req.user.storeName || '')
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, '-')
-        .replace(/-+/g, '-');
-      const ownsStore =
-        (store.user && String(store.user) === String(req.user._id)) ||
-        (storeEmail && userEmail && storeEmail === userEmail) ||
-        (userStoreSlug && store.slug === userStoreSlug) ||
-        (store.isDefault && userStoreSlug.includes('subh-lagan'));
-
-      if (!ownsStore) {
-        return res.status(403).json({
-          success: false,
-          message: 'Access denied: You can only update your own store banners and settings',
-        });
-      }
+    if (isClient && !doesClientOwnStore(req.user, store)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied: You can only update your own store banners and settings',
+      });
     }
 
     const {
@@ -455,6 +442,140 @@ export const updateStore = async (req, res, next) => {
     res.status(200).json({
       success: true,
       message: 'Store updated successfully',
+      store,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Helper to check if a client user owns a store record
+const doesClientOwnStore = (user, store) => {
+  if (!user || !store) return false;
+  const userEmail = (user.email || '').toLowerCase().trim();
+  const storeEmail = (store.ownerEmail || '').toLowerCase().trim();
+  const userStoreSlug = (user.storeName || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '-')
+    .replace(/-+/g, '-');
+
+  return Boolean(
+    (store.user && String(store.user) === String(user._id)) ||
+      (storeEmail && userEmail && storeEmail === userEmail) ||
+      (userStoreSlug && store.slug === userStoreSlug) ||
+      (store.isDefault && userStoreSlug.includes('subh-lagan'))
+  );
+};
+
+// @desc    Get logged-in client/admin's own store (for Client Panel / Website Templates)
+// @route   GET /api/stores/my-store
+// @access  Private (Client / Admin / SuperAdmin)
+export const getMyStore = async (req, res, next) => {
+  try {
+    const user = req.user;
+    let store = await Store.findOne({ user: user._id });
+
+    if (!store && user.email) {
+      store = await Store.findOne({ ownerEmail: user.email.toLowerCase().trim() });
+    }
+
+    if (!store && user.storeName) {
+      const userStoreSlug = user.storeName
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '-')
+        .replace(/-+/g, '-');
+      if (userStoreSlug.includes('subh-lagan')) {
+        store = await Store.findOne({ isDefault: true });
+      } else {
+        store = await Store.findOne({ slug: userStoreSlug });
+      }
+    }
+
+    if (!store && ['admin', 'superadmin'].includes(user.role)) {
+      store = await Store.findOne({ isDefault: true });
+    }
+
+    if (!store) {
+      return res.status(404).json({
+        success: false,
+        message: 'No store found linked to your account.',
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      store,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Switch / assign storefront template ONLY (no design/CSS/slug modifications)
+// @route   PUT /api/stores/:id/template
+// @access  Private (Client owning store, Admin, SuperAdmin)
+export const updateStoreTemplate = async (req, res, next) => {
+  try {
+    const { templateKey } = req.body;
+    const cleanKey = (templateKey || '').toLowerCase().trim();
+
+    if (!cleanKey) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please select a valid template.',
+      });
+    }
+
+    const store = await Store.findById(req.params.id);
+    if (!store) {
+      return res.status(404).json({ success: false, message: 'Store not found' });
+    }
+
+    const isClient = req.user?.role === 'client';
+    if (isClient && !doesClientOwnStore(req.user, store)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied: You can only change the template for your own store.',
+      });
+    }
+
+    const template = await Template.findOne({ key: cleanKey });
+    if (!template) {
+      return res.status(404).json({
+        success: false,
+        message: `Template "${cleanKey}" does not exist.`,
+      });
+    }
+
+    if (template.status !== 'active') {
+      return res.status(400).json({
+        success: false,
+        message: 'This template is currently inactive and cannot be activated.',
+      });
+    }
+
+    if (isClient && !template.isAvailableForClients) {
+      return res.status(403).json({
+        success: false,
+        message: 'This template is not currently available for shop owners.',
+      });
+    }
+
+    const storeType = store.storeType || 'saree';
+    if (template.storeType !== storeType) {
+      return res.status(400).json({
+        success: false,
+        message: `Template "${template.name}" is for ${template.storeType} stores, not ${storeType} stores.`,
+      });
+    }
+
+    store.activeTemplateKey = template.key;
+    store.templateUpdatedAt = new Date();
+    await store.save();
+
+    res.status(200).json({
+      success: true,
+      message: `Store template switched to "${template.name}" successfully.`,
       store,
     });
   } catch (error) {

@@ -139,6 +139,16 @@ const storeSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    activeTemplateKey: {
+      type: String,
+      default: 'saree-t1',
+      lowercase: true,
+      trim: true,
+    },
+    templateUpdatedAt: {
+      type: Date,
+      default: null,
+    },
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

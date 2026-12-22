@@ -27,7 +27,9 @@ import uploadRoutes from './routes/uploadRoutes.js';
 import storeRoutes from './routes/storeRoutes.js';
 import tryOnRoutes from './routes/tryOnRoutes.js';
 import whatsAiRoutes from './routes/whatsAiRoutes.js';
+import templateRoutes from './routes/templateRoutes.js';
 import { seedDefaultStores } from './controllers/storeController.js';
+import { seedDefaultTemplates } from './controllers/templateController.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,6 +47,7 @@ dotenv.config();
 connectDB().then(async () => {
   await initDefaultUsers();
   await seedDefaultStores();
+  await seedDefaultTemplates();
 });
 
 const app = express();
@@ -107,6 +110,7 @@ app.use('/api/upload', uploadRoutes);
 app.use('/api/stores', storeRoutes);
 app.use('/api/tryon', tryOnRoutes);
 app.use('/api/whatsai', whatsAiRoutes);
+app.use('/api/templates', templateRoutes);
 
 // Error Handling Middlewares
 app.use(notFound);
