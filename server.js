@@ -26,6 +26,7 @@ import managementRoutes from './routes/managementRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
 import storeRoutes from './routes/storeRoutes.js';
 import tryOnRoutes from './routes/tryOnRoutes.js';
+import whatsAiRoutes from './routes/whatsAiRoutes.js';
 import { seedDefaultStores } from './controllers/storeController.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -105,6 +106,7 @@ app.use('/api/management', managementRoutes);
 app.use('/api/upload', uploadRoutes);
 app.use('/api/stores', storeRoutes);
 app.use('/api/tryon', tryOnRoutes);
+app.use('/api/whatsai', whatsAiRoutes);
 
 // Error Handling Middlewares
 app.use(notFound);
