@@ -719,7 +719,7 @@ export const syncOrdersToGroup = async (req, res) => {
       : { storeSlug: { $in: ['', 'subh-lagan'] } };
 
     const orders = await Order.find(orderFilter)
-      .select('shippingAddress user')
+      .select('customerDetails shippingAddress user')
       .populate('user', 'name email phone')
       .lean();
 
@@ -733,15 +733,15 @@ export const syncOrdersToGroup = async (req, res) => {
 
     const uniqueByPhone = new Map();
     for (const o of orders) {
-      const rawPhone = o?.shippingAddress?.phone || o?.user?.phone || '';
+      const rawPhone = o?.customerDetails?.phone || o?.shippingAddress?.phone || o?.user?.phone || '';
       const digits = String(rawPhone).replace(/\D/g, '');
       if (digits.length < 10) continue;
       const key = digits.slice(-10);
       if (!uniqueByPhone.has(key)) {
         uniqueByPhone.set(key, {
-          name: (o?.shippingAddress?.fullName || o?.user?.name || 'Customer').replace(/[\r\n,"]+/g, ' ').trim(),
-          phone: digits,
-          email: (o?.user?.email || '').replace(/[\r\n,"]+/g, '').trim(),
+          name: (o?.customerDetails?.name || o?.shippingAddress?.fullName || o?.user?.name || 'Customer').replace(/[\r\n,"]+/g, ' ').trim(),
+          phone: digits.length === 10 ? `91${digits}` : digits,
+          email: (o?.customerDetails?.email || o?.user?.email || '').replace(/[\r\n,"]+/g, '').trim(),
         });
       }
     }

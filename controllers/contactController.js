@@ -1,5 +1,6 @@
 import Contact from '../models/Contact.js';
 import sendEmail from '../utils/sendEmail.js';
+import { syncCustomerToWhatsAi } from '../utils/whatsAiContactSync.js';
 
 // @desc    Submit contact enquiry message
 // @route   POST /api/contact
@@ -24,6 +25,17 @@ export const submitContactMessage = async (req, res, next) => {
       storeSlug: activeStoreSlug,
       storeName: activeStoreName,
     });
+
+    // Auto-sync enquiry customer to store's Whats AI Contacts (non-blocking)
+    if (phone) {
+      syncCustomerToWhatsAi({
+        storeSlug: activeStoreSlug,
+        name,
+        phone,
+        email,
+        source: 'enquiry',
+      });
+    }
 
     // Optional email notification to admin
     sendEmail({

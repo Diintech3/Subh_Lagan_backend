@@ -34,6 +34,14 @@ const userSchema = new mongoose.Schema({
     trim: true,
     default: ''
   },
+  phoneVerified: {
+    type: Boolean,
+    default: false
+  },
+  phoneVerifiedAt: {
+    type: Date,
+    default: null
+  },
   password: {
     type: String,
     required: [true, 'Please provide a password'],
@@ -88,16 +96,30 @@ const userSchema = new mongoose.Schema({
     default: ''
   },
   loginOTP: {
-    type: String
+    type: String,
+    select: false
   },
   loginOTPExpires: {
-    type: Date
+    type: Date,
+    select: false
+  },
+  loginOTPAttempts: {
+    type: Number,
+    default: 0,
+    select: false
+  },
+  loginOTPLastSentAt: {
+    type: Date,
+    default: null,
+    select: false
   },
   resetPasswordOTP: {
-    type: String
+    type: String,
+    select: false
   },
   resetPasswordOTPExpires: {
-    type: Date
+    type: Date,
+    select: false
   }
 }, {
   timestamps: true

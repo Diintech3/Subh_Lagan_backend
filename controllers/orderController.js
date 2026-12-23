@@ -3,6 +3,7 @@ import Cart from '../models/Cart.js';
 import Product from '../models/Product.js';
 import generateOrderNumber from '../utils/generateOrderNumber.js';
 import sendEmail from '../utils/sendEmail.js';
+import { syncCustomerToWhatsAi } from '../utils/whatsAiContactSync.js';
 
 // @desc    Create new Cash on Delivery (COD) order
 // @route   POST /api/orders
@@ -102,6 +103,15 @@ export const createOrder = async (req, res, next) => {
 
     // Clear user's cart in database
     await Cart.findOneAndUpdate({ user: req.user._id }, { items: [] });
+
+    // Auto-sync order customer to store's Whats AI Contacts (non-blocking)
+    syncCustomerToWhatsAi({
+      storeSlug: activeStoreSlug,
+      name: customerDetails.name,
+      phone: customerDetails.phone,
+      email: customerDetails.email,
+      source: 'order',
+    });
 
     // Send Order Confirmation Email
     const itemsHtml = orderedItems
@@ -263,6 +273,14 @@ export const cancelOrder = async (req, res, next) => {
     order.orderStatus = 'Cancelled';
     await order.save();
 
+    // Restore stock for cancelled order items
+    for (const item of order.items || []) {
+      const qty = Number(item.quantity) || 0;
+      if (item.product && qty > 0) {
+        await Product.findByIdAndUpdate(item.product, { $inc: { stock: qty } });
+      }
+    }
+
     res.status(200).json({
       success: true,
       message: 'Order has been cancelled successfully',
@@ -355,6 +373,7 @@ export const updateOrderStatusAdmin = async (req, res, next) => {
       }
     }
 
+    const previousStatus = order.orderStatus;
     order.orderStatus = status;
 
     // For Cash on Delivery, when Delivered, mark payment as Paid
@@ -365,6 +384,28 @@ export const updateOrderStatusAdmin = async (req, res, next) => {
     }
 
     await order.save();
+
+    // Auto-restore stock on transition into Cancelled (and prevent double-restore)
+    if (previousStatus !== 'Cancelled' && status === 'Cancelled') {
+      for (const item of order.items || []) {
+        const qty = Number(item.quantity) || 0;
+        if (item.product && qty > 0) {
+          await Product.findByIdAndUpdate(item.product, { $inc: { stock: qty } });
+        }
+      }
+    } else if (previousStatus === 'Cancelled' && status !== 'Cancelled') {
+      // If a cancelled order is re-opened, re-deduct available stock safely
+      for (const item of order.items || []) {
+        const qty = Number(item.quantity) || 0;
+        if (item.product && qty > 0) {
+          const prod = await Product.findById(item.product);
+          if (prod) {
+            prod.stock = Math.max(0, (prod.stock || 0) - qty);
+            await prod.save();
+          }
+        }
+      }
+    }
 
     res.status(200).json({
       success: true,

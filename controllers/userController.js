@@ -1,5 +1,7 @@
 import User from '../models/User.js';
 import { uploadToCloudinary } from '../config/cloudinary.js';
+import { normalizeIndianPhone } from '../utils/whatsappOtp.js';
+import { syncCustomerToWhatsAi } from '../utils/whatsAiContactSync.js';
 
 // @desc    Get user profile
 // @route   GET /api/users/profile
@@ -27,7 +29,18 @@ export const updateUserProfile = async (req, res, next) => {
     }
 
     user.name = req.body.name || user.name;
-    user.phone = req.body.phone !== undefined ? req.body.phone : user.phone;
+    if (req.body.phone !== undefined) {
+      const prevClean = normalizeIndianPhone(user.phone);
+      const nextClean = normalizeIndianPhone(req.body.phone);
+      if (req.body.phone && !nextClean) {
+        return res.status(400).json({ success: false, message: 'Please provide a valid 10-digit Indian mobile number.' });
+      }
+      if (nextClean !== prevClean) {
+        user.phone = nextClean;
+        user.phoneVerified = false;
+        user.phoneVerifiedAt = null;
+      }
+    }
 
     // Handle profile image upload if provided
     if (req.file) {
@@ -42,6 +55,17 @@ export const updateUserProfile = async (req, res, next) => {
     }
 
     const updatedUser = await user.save();
+
+    if (updatedUser.role === 'customer' && updatedUser.phone) {
+      syncCustomerToWhatsAi({
+        storeSlug: req.headers['x-store-slug'] || 'subh-lagan',
+        name: updatedUser.name,
+        phone: updatedUser.phone,
+        email: updatedUser.email,
+        source: 'profile',
+      });
+    }
+
     res.status(200).json({
       success: true,
       message: 'Profile updated successfully',
@@ -50,6 +74,7 @@ export const updateUserProfile = async (req, res, next) => {
         name: updatedUser.name,
         email: updatedUser.email,
         phone: updatedUser.phone,
+        phoneVerified: Boolean(updatedUser.phoneVerified),
         profileImage: updatedUser.profileImage,
         addresses: updatedUser.addresses,
       },
@@ -127,6 +152,17 @@ export const addAddress = async (req, res, next) => {
     });
 
     await user.save();
+
+    if (user.role === 'customer' && normalizeIndianPhone(phone)) {
+      syncCustomerToWhatsAi({
+        storeSlug: req.headers['x-store-slug'] || 'subh-lagan',
+        name: fullName || user.name,
+        phone,
+        email: user.email,
+        source: 'address',
+      });
+    }
+
     res.status(201).json({
       success: true,
       message: 'Address added successfully',
